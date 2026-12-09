@@ -697,12 +697,23 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
  .warn{background:#fdf0e0}
  a{color:var(--acc)}
  details{padding:0 24px 24px;font-size:13px;color:var(--mut)}
+ .intro{padding:12px 24px 4px;font-size:14px;line-height:1.5;max-width:900px} .intro p{margin:0 0 8px}
 </style></head><body>
 <header>
  <div><h1>Primarlehrer-Stellen in AG · SO · BS · BL</h1>
  <div class="mut">Zuletzt aktualisiert: <b id="stand"></b> · Distanz = Luftlinie zu Basel · Lektionen mit 28 WL = 100 % umgerechnet · Pensum-Filter mit 2 %-Punkten Toleranz</div></div>
  <div class="runbox"><button id="run">Neu suchen</button><div id="runstate"></div></div>
 </header>
+<section class="intro">
+ <p>Diese Seite sammelt offene <b>Stellen für Primarlehrpersonen</b> aus den offiziellen Stellenportalen der Kantone
+ <b>Aargau</b> (Schulen des Kantons und der Gemeinden), <b>Basel-Landschaft</b> (inkl. Gemeinde-Primarschulen),
+ <b>Basel-Stadt</b> (Volksschulen Basel) und <b>Solothurn</b> (nur kantonale Stellen). Sie ist nach Luftlinien-Distanz zu Basel sortiert.
+ <span id="autoinfo"></span></p>
+ <p>Startdatum, Pensum, Ort, Schulhaus, Fächer und Rolle (Klassen-, Fach- oder Lehrperson, Stellvertretung) werden automatisch aus den Inseraten gelesen
+ und können ungenau sein. Prüfe sie vor einer Bewerbung im Inserat (Link in der letzten Spalte). Lektionen sind mit 28 Lektionen = 100 % umgerechnet.
+ Standardmässig siehst du Pensen von 30–50 % sowie Stellen mit Jobsharing. Mit den Filtern kannst du das ändern und z. B. SHP-, DaZ- oder Sonderschulstellen ausblenden.</p>
+ <p class="mut">Nicht enthalten: Riehen und Bettingen, Gemeindeschulen im Kanton Solothurn sowie Stellen, die nur auf privaten Jobbörsen (jobs.ch, jobup.ch) erscheinen.</p>
+</section>
 <div class="filters">
  <fieldset><legend>Kanton</legend><span id="fk"></span></fieldset>
  <fieldset><legend>Rolle</legend><span id="fr"></span></fieldset>
@@ -807,7 +818,7 @@ function showMeta(){
 
 // ---- Neu-suchen-Knopf (nur mit lokalem Server, start.sh)
 const runBtn=$('run'), runState=$('runstate');
-if(GHPAGES){ runBtn.style.display='none'; runState.textContent='Wird automatisch dreimal täglich aktualisiert (6, 12 und 20 Uhr).'; }
+if(GHPAGES){ runBtn.style.display='none'; runState.textContent='Wird automatisch dreimal täglich aktualisiert (6, 12 und 20 Uhr).'; $('autoinfo').textContent='Die Liste wird dreimal täglich automatisch aktualisiert, um 6, 12 und 20 Uhr.'; }
 function busy(on, text){ runBtn.disabled=on; runBtn.innerHTML = on?'<span class="spin"></span>Suche läuft …':'Neu suchen'; runState.textContent=text||''; }
 async function loadData(){
   const r = await fetch('/api/daten', {cache:'no-store'}); if(!r.ok) throw new Error('Daten nicht ladbar');
