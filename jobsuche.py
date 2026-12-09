@@ -481,10 +481,11 @@ def source_bl(http: Http, log: dict) -> list[dict]:
         url = a["href"]
         try:
             d = soup(http.get(url, cache=True))
+            text = clean_text(d.select_one("main") or d.body or d)
         except Exception as e:  # noqa: BLE001
+            # z.B. Cloudflare-Sperre von jobs.baselland.ch (GitHub Actions): nur Listendaten nutzen
             log.setdefault("fehler", []).append(f"{url}: {e}")
-            continue
-        text = clean_text(d.select_one("main") or d.body or d)
+            text = f"{title}\n{sub}\n{schulhaus}\n(Details nicht abrufbar – bitte Inserat öffnen)"
         # Vorteile/„Über uns"-Boilerplate abschneiden
         text_main = re.split(r"Ihre Vorteile bei uns|Mitarbeitende im Zentrum", text)[0]
         pensum = parse_pensum(title, sub, text_main)
@@ -725,7 +726,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 let PAYLOAD = __PAYLOAD__;
 let DATA = PAYLOAD.stellen;
 let NEU = new Set();   // Links, die beim letzten Knopf-Lauf neu dazugekommen sind
-const SERVER = location.protocol.startsWith('http');
+const SERVER = ['127.0.0.1','localhost'].includes(location.hostname);
+const GHPAGES = location.hostname.endsWith('github.io');
 const COLS = [
  {k:'distanz_km',l:'Distanz',s:true},
  {k:'kanton',l:'Kanton',s:true},
@@ -824,6 +826,9 @@ async function poll(){
   }catch(e){ busy(false, 'Verbindung zum Server verloren. Läuft start.sh noch?'); }
 }
 runBtn.onclick = async ()=>{
+  if(GHPAGES){ const owner=location.hostname.split('.')[0], repo=location.pathname.split('/')[1];
+    const u=`https://github.com/${owner}/${repo}/actions/workflows/taeglich.yml`;
+    runState.innerHTML=`Diese Seite wird täglich automatisch aktualisiert. Sofort neu suchen: auf <a href="${u}" target="_blank">GitHub</a> „Run workflow“ klicken, nach ca. 3 Min. Seite neu laden.`; return; }
   if(!SERVER){ runState.innerHTML='Neu suchen geht nur, wenn die Seite über <b>start.sh</b> geöffnet wurde (oder Doppelklick auf „Jobsuche“).'; return; }
   busy(true,'Starte …');
   try{ const r = await fetch('/api/suche',{method:'POST'}); if(!r.ok && r.status!==409) throw new Error(r.status); poll(); }
