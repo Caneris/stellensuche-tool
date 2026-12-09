@@ -1,0 +1,25 @@
+name: Erreichbarkeit testen
+on:
+  push:
+    paths: ['.github/workflows/erreichbarkeit.yml']
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Portale abrufen
+        run: |
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+          for u in \
+            "https://kantonaargau-career.talent-soft.com/stelle/liste-aller-stellen.aspx?all=1&mode=list" \
+            "https://ktso.prospective.ch/?sort=-startDate" \
+            "https://job.so.ch/" \
+            "https://stellenmarkt.bs.ch/" \
+            "https://jobs.baselland.ch/" \
+            "https://www.baselland.ch/" \
+            "https://api3.geo.admin.ch/rest/services/api/SearchServer?searchText=Basel&type=locations" ; do
+            code=$(curl -sL -A "$UA" -o body.html -w "%{http_code}" --max-time 30 "$u" || echo ERR)
+            size=$(wc -c < body.html 2>/dev/null || echo 0)
+            cf=$(grep -ci "cf-challenge\|just a moment" body.html 2>/dev/null || true)
+            echo "$code  ${size}B  cloudflare=$cf  $u" | tee -a $GITHUB_STEP_SUMMARY
+          done
