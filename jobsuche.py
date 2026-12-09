@@ -807,6 +807,7 @@ function showMeta(){
 
 // ---- Neu-suchen-Knopf (nur mit lokalem Server, start.sh)
 const runBtn=$('run'), runState=$('runstate');
+if(GHPAGES){ runBtn.style.display='none'; runState.textContent='Wird automatisch dreimal täglich aktualisiert (6, 12 und 20 Uhr).'; }
 function busy(on, text){ runBtn.disabled=on; runBtn.innerHTML = on?'<span class="spin"></span>Suche läuft …':'Neu suchen'; runState.textContent=text||''; }
 async function loadData(){
   const r = await fetch('/api/daten', {cache:'no-store'}); if(!r.ok) throw new Error('Daten nicht ladbar');
@@ -826,9 +827,6 @@ async function poll(){
   }catch(e){ busy(false, 'Verbindung zum Server verloren. Läuft start.sh noch?'); }
 }
 runBtn.onclick = async ()=>{
-  if(GHPAGES){ const owner=location.hostname.split('.')[0], repo=location.pathname.split('/')[1];
-    const u=`https://github.com/${owner}/${repo}/actions/workflows/taeglich.yml`;
-    runState.innerHTML=`Diese Seite wird täglich automatisch aktualisiert. Sofort neu suchen: auf <a href="${u}" target="_blank">GitHub</a> „Run workflow“ klicken, nach ca. 3 Min. Seite neu laden.`; return; }
   if(!SERVER){ runState.innerHTML='Neu suchen geht nur, wenn die Seite über <b>start.sh</b> geöffnet wurde (oder Doppelklick auf „Jobsuche“).'; return; }
   busy(true,'Starte …');
   try{ const r = await fetch('/api/suche',{method:'POST'}); if(!r.ok && r.status!==409) throw new Error(r.status); poll(); }
