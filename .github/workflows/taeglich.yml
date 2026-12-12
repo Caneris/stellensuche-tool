@@ -1,11 +1,7 @@
 name: Tägliche Suche
 on:
-  schedule:
-    # Ziel 6, 12 und 20 Uhr Schweizer Zeit. cron rechnet in UTC, darum je eine Zeile
-    # für Winter- und Sommerzeit; der Job "zeit" lässt nur die passende laufen.
-    # Start 10 Min. vorher (:50), weil GitHub Läufe zur vollen Stunde oft stark verzögert.
-    - cron: '50 4,10,18 * * *'   # Winterzeit (UTC+1)
-    - cron: '50 3,9,17 * * *'   # Sommerzeit (UTC+2)
+  # Ausgelöst von aussen (cron-job.org, alle 4 Stunden) über workflow_dispatch;
+  # GitHubs eigener Zeitplan war zu unzuverlässig.
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,21 +13,7 @@ concurrency:
 env:
   TZ: Europe/Zurich
 jobs:
-  zeit:
-    runs-on: ubuntu-latest
-    outputs:
-      los: ${{ steps.z.outputs.los }}
-    steps:
-      - id: z
-        env:
-          SCHED: ${{ github.event.schedule }}
-        run: |
-          off=$(TZ=Europe/Zurich date +%z)
-          if [ -z "$SCHED" ] || { [ "$off" = "+0100" ] && [ "$SCHED" = "50 4,10,18 * * *" ]; } || { [ "$off" = "+0200" ] && [ "$SCHED" = "50 3,9,17 * * *" ]; }
-          then echo los=true >> "$GITHUB_OUTPUT"; else echo los=false >> "$GITHUB_OUTPUT"; fi
   suche:
-    needs: zeit
-    if: needs.zeit.outputs.los == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

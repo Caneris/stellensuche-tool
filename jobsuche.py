@@ -818,7 +818,7 @@ function showMeta(){
 
 // ---- Neu-suchen-Knopf (nur mit lokalem Server, start.sh)
 const runBtn=$('run'), runState=$('runstate');
-if(GHPAGES){ runBtn.style.display='none'; runState.textContent='Wird automatisch dreimal täglich aktualisiert (6, 12 und 20 Uhr).'; $('autoinfo').textContent='Die Liste wird dreimal täglich automatisch aktualisiert, um 6, 12 und 20 Uhr.'; }
+if(GHPAGES){ runBtn.style.display='none'; runState.textContent='Wird automatisch alle 4 Stunden aktualisiert.'; $('autoinfo').textContent='Die Liste wird automatisch alle 4 Stunden aktualisiert.'; }
 function busy(on, text){ runBtn.disabled=on; runBtn.innerHTML = on?'<span class="spin"></span>Suche läuft …':'Neu suchen'; runState.textContent=text||''; }
 async function loadData(){
   const r = await fetch('/api/daten', {cache:'no-store'}); if(!r.ok) throw new Error('Daten nicht ladbar');
