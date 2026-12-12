@@ -1,6 +1,6 @@
 name: Tägliche Suche
 on:
-  # Ausgelöst von aussen (cron-job.org, alle 4 Stunden) über workflow_dispatch;
+  # Ausgelöst von aussen (cron-job.org, 6, 12 und 20 Uhr) über workflow_dispatch;
   # GitHubs eigener Zeitplan war zu unzuverlässig.
   workflow_dispatch:
 permissions:
