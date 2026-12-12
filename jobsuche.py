@@ -1002,7 +1002,7 @@ def main():
         r = oev.reisezeit(j, loc)
         if r and r.get("min") is not None:
             j["oev_min"] = r["min"]
-            j["oev_info"] = r["ziel"] + (" · Fussweg geschätzt" if r.get("fuss_geschaetzt") else "") + \
+            j["oev_info"] = r["ziel"].replace("Schul- und Hochschulareal ", "") + (" · Fussweg geschätzt" if r.get("fuss_geschaetzt") else "") + \
                 (f" · {r['umstiege']}× umsteigen" if r.get("umstiege") else "")
     oev.save()
     geo.save()
@@ -1010,8 +1010,6 @@ def main():
     n_sh = sum(j["oev_info"].startswith("Schulhaus") for j in jobs)
     n_fs = sum("geschätzt" in j["oev_info"] for j in jobs)
     print(f"   ÖV-Zeit für {n_ok}/{len(jobs)} Stellen (Schulhaus gefunden: {n_sh}, Fussweg geschätzt: {n_fs})")
-    for j in sorted(jobs, key=lambda x: x["distanz_km"] or 999)[:10] + [x for x in jobs if x["oev_info"].startswith("Schulhaus")]:
-        print(f"   {j['ort']} / {j['schulhaus']}: {j['oev_min']} min – {j['oev_info']}")
 
     jobs.sort(key=lambda j: (j["distanz_km"] if j["distanz_km"] is not None else 9999, j["ort"]))
     band = [j for j in jobs if in_band(j)]
