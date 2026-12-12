@@ -162,6 +162,95 @@ def km_to_basel(lat: float, lon: float) -> float:
     a = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
     return round(6371 * 2 * math.asin(math.sqrt(a)), 1)
 
+# --------------------------------------------------------------------------- ÖV-Reisezeit
+
+OEV_CACHE = CACHE_DIR / "oev.json"
+OEV_TTL_TAGE = 30
+SCHUL_PRAEFIX = r"^(Primarstufe|Primarschule|Kreisschule|Regionalschule|Schule|Schulen|Schulhaus|Gemeindeschule|Primar)\s+"
+
+
+def km_between(a: tuple, b: tuple) -> float:
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(h))
+
+
+def fusszeit_min(km: float) -> int:
+    """Grobe Gehzeit: Luftlinie × 1.3 (Umwege), 4.8 km/h."""
+    return round(km * 1.3 / 4.8 * 60)
+
+
+def stichtag() -> date:
+    """Nächster Dienstag–Donnerstag ausserhalb der Weihnachtsferien (Fahrplan eines normalen Schultags)."""
+    from datetime import timedelta
+    d = date.today() + timedelta(days=1)
+    while d.weekday() not in (1, 2, 3) or (d.month == 12 and d.day >= 20) or (d.month == 1 and d.day <= 6):
+        d += timedelta(days=1)
+    return d
+
+
+class Oev:
+    """Reisezeit ab Basel SBB (Fahrt + Fussweg, ohne Wartezeit vor der Abfahrt), Werktag ab 06:00."""
+    API = "https://transport.opendata.ch/v1/connections"
+
+    def __init__(self, http: Http, geo: Geo):
+        self.http, self.geo = http, geo
+        self.cache = json.loads(OEV_CACHE.read_text()) if OEV_CACHE.exists() else {}
+        self.tag = stichtag().isoformat()
+
+    def save(self):
+        OEV_CACHE.write_text(json.dumps(self.cache, ensure_ascii=False, indent=1))
+
+    def schulhaus_lage(self, schulhaus: str, ort_loc: tuple):
+        """Versucht das Schulhaus über swissNAMES3D (geo.admin 'gazetteer') zu finden, max. 4 km von der Ortsmitte."""
+        name = re.sub(SCHUL_PRAEFIX, "", (schulhaus or "").strip(), flags=re.I).split(",")[0].strip()
+        ort = ort_loc[2].split(" (")[0].split(" - ")[-1]
+        if len(name) < 4 or name.lower() in ort.lower():
+            return None
+        for q in (f"Schulhaus {name} {ort}", f"{name} {ort}"):
+            for r in self.geo._query(q, "gazetteer"):
+                if name.lower() in r["label"].lower() and km_between((r["lat"], r["lon"]), ort_loc) < 4:
+                    return r["lat"], r["lon"], r["label"]
+        return None
+
+    def reisezeit(self, job: dict, ort_loc: tuple) -> dict | None:
+        key = f'{job["kanton"]}|{job["ort"]}|{job["schulhaus"]}'
+        c = self.cache.get(key)
+        ttl = OEV_TTL_TAGE if c and c.get("min") is not None else 1
+        if c and time.time() - c.get("ts", 0) < ttl * 86400:
+            return c
+        ziel = self.schulhaus_lage(job["schulhaus"], ort_loc)
+        ziel_art = "Schulhaus" if ziel else "Ortsmitte"
+        ziel = ziel or ort_loc
+        res = {"min": None, "ziel": f"{ziel_art}: {ziel[2]}", "fuss_geschaetzt": False, "ts": time.time()}
+        try:
+            data = json.loads(self.http.get(self.API, params={
+                "from": "Basel SBB", "to": f"{ziel[0]:.6f},{ziel[1]:.6f}",
+                "date": self.tag, "time": "06:00", "limit": 6}))
+            best = None
+            for con in data.get("connections", []):
+                m = re.match(r"(\d+)d(\d+):(\d+):(\d+)", con.get("duration") or "")
+                if not m:
+                    continue
+                mins = int(m[1]) * 1440 + int(m[2]) * 60 + int(m[3])
+                secs = con.get("sections") or []
+                geschaetzt = False
+                letzte_fuss = bool(secs and secs[-1].get("walk"))
+                co = ((con.get("to") or {}).get("location") or {}).get("coordinate") or {}
+                if not letzte_fuss and co.get("x") and co.get("y"):
+                    km = km_between((co["x"], co["y"]), ziel)
+                    if km > 0.15:
+                        mins += fusszeit_min(km)
+                        geschaetzt = True
+                if best is None or mins < best[0]:
+                    best = (mins, geschaetzt, len([x for x in secs if x.get("journey")]))
+            if best:
+                res.update({"min": best[0], "fuss_geschaetzt": best[1], "umstiege": max(best[2] - 1, 0)})
+        except Exception as e:  # noqa: BLE001
+            print(f"   ! ÖV {key}: {e}", file=sys.stderr)
+        self.cache[key] = res
+        return res
+
 # --------------------------------------------------------------------------- Parsing
 
 MONATE = {m: i for i, m in enumerate(
@@ -344,7 +433,7 @@ def new_job(**kw) -> dict:
     base = dict(kanton="", quelle="", titel="", link="", ort="", plz="", schulhaus="",
                 pensum_min=None, pensum_max=None, pensum_roh="", start="", start_roh="",
                 rolle="", stellvertretung=False, faecher="", stufe="", hinweise=[],
-                befristung="", publiziert="", distanz_km=None, ort_geo="", text="")
+                befristung="", publiziert="", distanz_km=None, ort_geo="", oev_min=None, oev_info="", text="")
     base.update(kw)
     return base
 
@@ -632,7 +721,7 @@ def rolle_str(j: dict) -> str:
     return j["rolle"] + (" (Stellvertretung)" if j["stellvertretung"] else "")
 
 
-CSV_COLS = ["distanz_km", "kanton", "ort", "plz", "schulhaus", "titel", "pensum", "pensum_min", "pensum_max",
+CSV_COLS = ["distanz_km", "oev_min", "kanton", "ort", "plz", "schulhaus", "titel", "pensum", "pensum_min", "pensum_max",
             "pensum_roh", "start", "start_roh", "rolle", "stellvertretung", "stufe", "faecher", "hinweise",
             "befristung", "publiziert", "quelle", "link"]
 
@@ -649,7 +738,7 @@ def write_csv(path: Path, jobs: list[dict]):
 
 def html_payload(jobs: list[dict], log: dict) -> dict:
     """Daten für die Oberfläche (auch von app.py als /api/daten ausgeliefert)."""
-    keys = ("distanz_km", "kanton", "ort", "plz", "schulhaus", "titel", "pensum_min", "pensum_max", "pensum_roh",
+    keys = ("distanz_km", "oev_min", "oev_info", "kanton", "ort", "plz", "schulhaus", "titel", "pensum_min", "pensum_max", "pensum_roh",
             "start", "start_roh", "rolle", "stellvertretung", "stufe", "faecher", "hinweise", "befristung",
             "quelle", "link")
     return {"stand": datetime.now().strftime("%d.%m.%Y %H:%M"),
@@ -701,7 +790,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 </style></head><body>
 <header>
  <div><h1>Primarlehrer-Stellen in AG · SO · BS · BL</h1>
- <div class="mut">Zuletzt aktualisiert: <b id="stand"></b> · Distanz = Luftlinie zu Basel · Lektionen mit 28 WL = 100 % umgerechnet · Pensum-Filter mit 2 %-Punkten Toleranz</div></div>
+ <div class="mut">Zuletzt aktualisiert: <b id="stand"></b> · Distanz = Luftlinie zu Basel · ÖV = reine Reisezeit ab Basel SBB (Fahrt + Fussweg, ohne Wartezeit), Werktag ab 6 Uhr · Lektionen mit 28 WL = 100 % umgerechnet · Pensum-Filter mit 2 %-Punkten Toleranz</div></div>
  <div class="runbox"><button id="run">Neu suchen</button><div id="runstate"></div></div>
 </header>
 <section class="intro">
@@ -741,6 +830,7 @@ const SERVER = ['127.0.0.1','localhost'].includes(location.hostname);
 const GHPAGES = location.hostname.endsWith('github.io');
 const COLS = [
  {k:'distanz_km',l:'Distanz',s:true},
+ {k:'oev_min',l:'ÖV ab Basel SBB',s:true},
  {k:'kanton',l:'Kanton',s:true},
  {k:'ort',l:'Ort / Schulhaus',s:true},
  {k:'titel',l:'Stelle',s:false},
@@ -761,7 +851,7 @@ function chk(container, name, values){ $(container).innerHTML = values.map(v=>`<
 chk('fk','k',KANTONE); chk('fr','r',ROLES);
 function checked(name){ return [...document.querySelectorAll(`input[name=${name}]:checked`)].map(x=>x.value); }
 function fmtDate(iso){ if(!iso) return ''; const [y,m,d]=iso.split('-'); return `${d}.${m}.${y}`; }
-function val(j,k){ if(k==='pensum') return j.pensum_min??999; if(k==='distanz_km') return j.distanz_km??9999; if(k==='start') return j.start||'9999'; return (j[k]||'').toString().toLowerCase(); }
+function val(j,k){ if(k==='pensum') return j.pensum_min??999; if(k==='distanz_km') return j.distanz_km??9999; if(k==='oev_min') return j.oev_min??9999; if(k==='start') return j.start||'9999'; return (j[k]||'').toString().toLowerCase(); }
 
 function getState(){ return {k:checked('k'), r:checked('r'), pmin:$('pmin').value, pmax:$('pmax').value, punk:$('punk').checked, pjs:$('pjs').checked,
   dmax:$('dmax').value, stv:$('stv').value, xshp:$('xshp').checked, xdaz:$('xdaz').checked, xson:$('xson').checked, q:$('q').value, sortK, sortDir}; }
@@ -800,6 +890,7 @@ function render(){
     const tags=(neu?'<span class="chipx new">neu</span>':'')+(j.hinweise||[]).map(h=>`<span class="chipx">${esc(h)}</span>`).join('');
     return `<tr class="${neu?'neu':''}">
       <td class="num">${j.distanz_km==null?'?':j.distanz_km.toFixed(1)+' km'}</td>
+      <td class="num" title="${esc(j.oev_info)}">${j.oev_min==null?'?':(j.oev_min>=60?Math.floor(j.oev_min/60)+' h '+String(j.oev_min%60).padStart(2,'0'):j.oev_min)+' min'}</td>
       <td>${esc(j.kanton)}</td>
       <td><div class="t">${esc(j.ort)}${j.plz?` <span class="sub">${esc(j.plz)}</span>`:''}</div><div class="sub">${esc(j.schulhaus)}</div></td>
       <td><div>${esc(j.titel)}</div>${tags}</td>
@@ -861,6 +952,7 @@ def main():
 
     http = Http(use_cache=not args.nocache)
     geo = Geo(http)
+    oev = Oev(http, geo)
     wanted = [q.strip().upper() for q in args.quellen.split(",")]
     sources = {"AG": lambda lg: source_ag(http, lg), "SO": lambda lg: source_so(http, geo, lg),
                "BS": lambda lg: source_bs(http, lg), "BL": lambda lg: source_bl(http, lg)}
@@ -896,9 +988,29 @@ def main():
         if loc:
             j["distanz_km"] = km_to_basel(loc[0], loc[1])
             j["ort_geo"] = loc[2]
+            j["_loc"] = loc
         else:
             j["hinweise"].append("Ort nicht gefunden")
     geo.save()
+
+    print(f"→ ÖV-Reisezeiten ab Basel SBB (Stichtag {oev.tag}, ab 06:00) …")
+    for j in jobs:
+        loc = j.pop("_loc", None)
+        if not loc:
+            continue
+        r = oev.reisezeit(j, loc)
+        if r and r.get("min") is not None:
+            j["oev_min"] = r["min"]
+            j["oev_info"] = r["ziel"] + (" · Fussweg geschätzt" if r.get("fuss_geschaetzt") else "") + \
+                (f" · {r['umstiege']}× umsteigen" if r.get("umstiege") else "")
+    oev.save()
+    geo.save()
+    n_ok = sum(j["oev_min"] is not None for j in jobs)
+    n_sh = sum(j["oev_info"].startswith("Schulhaus") for j in jobs)
+    n_fs = sum("geschätzt" in j["oev_info"] for j in jobs)
+    print(f"   ÖV-Zeit für {n_ok}/{len(jobs)} Stellen (Schulhaus gefunden: {n_sh}, Fussweg geschätzt: {n_fs})")
+    for j in jobs[:8]:
+        print(f"   {j['ort']} / {j['schulhaus']}: {j['oev_min']} min – {j['oev_info']}")
 
     jobs.sort(key=lambda j: (j["distanz_km"] if j["distanz_km"] is not None else 9999, j["ort"]))
     band = [j for j in jobs if in_band(j)]
