@@ -209,7 +209,8 @@ class Oev:
             return None
         for q in (f"Schulhaus {name} {ort}", f"{name} {ort}"):
             for r in self.geo._query(q, "gazetteer"):
-                if name.lower() in r["label"].lower() and km_between((r["lat"], r["lon"]), ort_loc) < 4:
+                lab = r["label"].lower()
+                if name.lower() in lab and "schul" in lab and km_between((r["lat"], r["lon"]), ort_loc) < 4:
                     return r["lat"], r["lon"], r["label"]
         return None
 
@@ -1009,7 +1010,7 @@ def main():
     n_sh = sum(j["oev_info"].startswith("Schulhaus") for j in jobs)
     n_fs = sum("geschätzt" in j["oev_info"] for j in jobs)
     print(f"   ÖV-Zeit für {n_ok}/{len(jobs)} Stellen (Schulhaus gefunden: {n_sh}, Fussweg geschätzt: {n_fs})")
-    for j in jobs[:8]:
+    for j in sorted(jobs, key=lambda x: x["distanz_km"] or 999)[:10] + [x for x in jobs if x["oev_info"].startswith("Schulhaus")]:
         print(f"   {j['ort']} / {j['schulhaus']}: {j['oev_min']} min – {j['oev_info']}")
 
     jobs.sort(key=lambda j: (j["distanz_km"] if j["distanz_km"] is not None else 9999, j["ort"]))
