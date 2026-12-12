@@ -164,7 +164,7 @@ def km_to_basel(lat: float, lon: float) -> float:
 
 # --------------------------------------------------------------------------- ÖV-Reisezeit
 
-OEV_CACHE = CACHE_DIR / "oev.json"
+OEV_CACHE = CACHE_DIR / "oev_v2.json"
 OEV_TTL_TAGE = 30
 SCHUL_PRAEFIX = r"^(Primarstufe|Primarschule|Kreisschule|Regionalschule|Schule|Schulen|Schulhaus|Gemeindeschule|Primar)\s+"
 
